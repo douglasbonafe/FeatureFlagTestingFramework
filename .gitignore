@@ -1,0 +1,44 @@
+# Build outputs
+bin/
+obj/
+publish/
+
+# Visual Studio
+.vs/
+*.suo
+*.user
+*.userosscache
+*.sln.docstates
+
+# JetBrains Rider / IntelliJ
+.idea/
+*.iml
+
+# Test results and coverage
+TestResults/
+coverage/
+*.trx
+*.coveragexml
+*.coverage
+
+# NuGet
+*.nupkg
+*.snupkg
+.nuget/
+
+# OS
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Secrets and environment-specific settings
+appsettings.Development.json
+appsettings.Production.json
+appsettings.Staging.json
+secrets.json
+*.pfx
+*.p12
+
+# Logs
+*.log
+logs/
