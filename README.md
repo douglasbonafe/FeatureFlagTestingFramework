@@ -2,6 +2,8 @@
 
 [![CI](https://github.com/douglasbonafe/FeatureFlagTestingFramework/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/douglasbonafe/FeatureFlagTestingFramework/actions/workflows/ci.yml)
 
+> **Demo project, demo pipeline.** This repository is a portfolio demo, so its CI is a demo too. To save GitHub Actions minutes it does not run on every push or pull request: it runs on a schedule, on the 1st and 16th of each month (about every 15 days), and on demand from the Actions tab. To use it as a real gate, add `push` and `pull_request` triggers back to the workflow. GitHub pauses scheduled workflows after 60 days without repository activity; re-enable them from the Actions tab.
+
 A small .NET 8 library for testing code paths that depend on feature flags. A scenario declares
 the flag states it needs ("checkout-v2 on", "payment-routing on with variant adyen"); the runner
 applies those overrides through a flag provider, runs the test body, and restores every flag to
@@ -125,6 +127,6 @@ and NuGet vulnerability audit is on.
 
 ## CI
 
-`.github/workflows/ci.yml` runs on every push and pull request to `master`: locked restore, Release
+`.github/workflows/ci.yml` runs on the 1st and 16th of each month and on demand: locked restore, Release
 build, tests, then the sample demo. Test results (`.trx`) and the sample's reports are uploaded as a
 build artifact. No secrets are needed.
