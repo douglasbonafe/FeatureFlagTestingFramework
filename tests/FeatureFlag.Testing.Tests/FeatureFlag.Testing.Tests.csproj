@@ -1,0 +1,29 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+    <RootNamespace>FeatureFlag.Testing.Tests</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\FeatureFlag.Testing.Core\FeatureFlag.Testing.Core.csproj" />
+    <ProjectReference Include="..\..\src\FeatureFlag.Testing.Runner\FeatureFlag.Testing.Runner.csproj" />
+    <ProjectReference Include="..\..\src\FeatureFlag.Testing.Reporting\FeatureFlag.Testing.Reporting.csproj" />
+    <ProjectReference Include="..\..\src\FeatureFlag.Testing.Unleash\FeatureFlag.Testing.Unleash.csproj" />
+    <ProjectReference Include="..\..\samples\FeatureFlag.Testing.Sample\FeatureFlag.Testing.Sample.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.11.1" />
+    <PackageReference Include="xunit" Version="2.9.2" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="2.8.2">
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+      <PrivateAssets>all</PrivateAssets>
+    </PackageReference>
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+</Project>

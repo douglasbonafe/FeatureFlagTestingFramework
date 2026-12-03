@@ -5,8 +5,9 @@ using Microsoft.Extensions.Logging;
 namespace FeatureFlag.Testing.Core.Decorators;
 
 /// <summary>
-/// Decorator that retries failed scenarios up to a maximum attempt count.
-/// Useful for flaky integration tests against external flag services.
+/// Retries a component while any of its results is not a pass, up to <c>maxAttempts</c> runs.
+/// Skipped results are not retried (a skip is a decision, not a failure).
+/// Use sparingly: retries hide flakiness, they do not fix it.
 /// </summary>
 public sealed class RetryTestComponentDecorator : TestComponentDecorator
 {
@@ -27,28 +28,29 @@ public sealed class RetryTestComponentDecorator : TestComponentDecorator
         _logger = logger;
     }
 
+    public int AttemptsMade { get; private set; }
+
     public override async Task<IEnumerable<TestResult>> ExecuteAsync(TestContext context)
     {
-        IEnumerable<TestResult> lastResults = [];
+        List<TestResult> results = [];
+        AttemptsMade = 0;
 
         for (var attempt = 1; attempt <= _maxAttempts; attempt++)
         {
-            lastResults = await Inner.ExecuteAsync(context);
-            var resultList = lastResults.ToList();
+            AttemptsMade = attempt;
+            results = (await Inner.ExecuteAsync(context)).ToList();
 
-            if (resultList.All(r => r.IsSuccess))
-                return resultList;
+            if (results.All(r => r.Status is TestStatus.Passed or TestStatus.Skipped))
+                return results;
 
             if (attempt < _maxAttempts)
             {
-                _logger?.LogWarning("Attempt {Attempt}/{Max} failed for [{Name}], retrying in {Delay}ms...",
+                _logger?.LogWarning("Attempt {Attempt}/{Max} failed for [{Name}], retrying in {Delay}ms",
                     attempt, _maxAttempts, Name, _delay.TotalMilliseconds);
                 await Task.Delay(_delay, context.CancellationToken);
             }
-
-            lastResults = resultList;
         }
 
-        return lastResults;
+        return results;
     }
 }

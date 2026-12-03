@@ -3,8 +3,8 @@ using FeatureFlag.Testing.Core.Models;
 namespace FeatureFlag.Testing.Core.Validators;
 
 /// <summary>
-/// Chain of Responsibility (GoF) — each handler validates one aspect
-/// of the test context before execution begins.
+/// Chain of Responsibility (GoF) — each handler checks one pre-run condition and
+/// passes control to the next handler only if its own check succeeded.
 /// </summary>
 public interface ITestValidationHandler
 {

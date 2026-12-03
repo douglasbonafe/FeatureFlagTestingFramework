@@ -4,8 +4,9 @@ using FeatureFlag.Testing.Core.Models;
 namespace FeatureFlag.Testing.Core.Strategies;
 
 /// <summary>
-/// Executes each component against every permutation of the supplied flag matrix.
-/// Core strategy for regression coverage: ensures tests pass regardless of flag state.
+/// Runs every component once per flag combination ("row") of the matrix.
+/// Row flags are layered over the incoming context; flags a scenario pins itself still win.
+/// Use <see cref="CartesianProduct"/> to build all combinations of several flags.
 /// </summary>
 public sealed class FlagMatrixExecutionStrategy : ITestExecutionStrategy
 {
@@ -13,13 +14,34 @@ public sealed class FlagMatrixExecutionStrategy : ITestExecutionStrategy
 
     public string StrategyName => "FlagMatrix";
 
-    /// <param name="matrix">
-    /// Each inner list is one combination of flag states to test against.
-    /// e.g. [ [flagA=on, flagB=off], [flagA=on, flagB=on] ]
-    /// </param>
+    public IReadOnlyList<IReadOnlyList<FeatureFlagState>> Matrix => _matrix;
+
     public FlagMatrixExecutionStrategy(IEnumerable<IEnumerable<FeatureFlagState>> matrix)
     {
         _matrix = matrix.Select(row => (IReadOnlyList<FeatureFlagState>)row.ToList()).ToList();
+        if (_matrix.Count == 0)
+            throw new ArgumentException("The flag matrix must contain at least one row.", nameof(matrix));
+    }
+
+    /// <summary>
+    /// All combinations of the given per-flag options, e.g. two flags with two options each
+    /// produce four rows. Order is stable: the first flag varies slowest.
+    /// </summary>
+    public static IReadOnlyList<IReadOnlyList<FeatureFlagState>> CartesianProduct(
+        params IReadOnlyList<FeatureFlagState>[] optionsPerFlag)
+    {
+        IEnumerable<IReadOnlyList<FeatureFlagState>> rows = [Array.Empty<FeatureFlagState>()];
+
+        foreach (var options in optionsPerFlag)
+        {
+            if (options.Count == 0)
+                throw new ArgumentException("Every flag needs at least one option.", nameof(optionsPerFlag));
+
+            var current = options;
+            rows = rows.SelectMany(row => current.Select(option => (IReadOnlyList<FeatureFlagState>)[.. row, option])).ToList();
+        }
+
+        return rows.ToList();
     }
 
     public async Task<IEnumerable<TestResult>> ExecuteAsync(
@@ -28,22 +50,15 @@ public sealed class FlagMatrixExecutionStrategy : ITestExecutionStrategy
         CancellationToken ct = default)
     {
         var results = new List<TestResult>();
-        var combinationIndex = 0;
 
-        foreach (var combination in _matrix)
+        for (var i = 0; i < _matrix.Count; i++)
         {
-            ct.ThrowIfCancellationRequested();
-
-            var matrixContext = new TestContext(
-                $"{context.ScenarioId}_matrix_{combinationIndex++}",
-                combination,
-                context.CancellationToken);
+            var rowContext = context.WithFlags($"{context.ScenarioId}#row{i}", _matrix[i]);
 
             foreach (var component in components)
             {
                 ct.ThrowIfCancellationRequested();
-                var componentResults = await component.ExecuteAsync(matrixContext);
-                results.AddRange(componentResults);
+                results.AddRange(await component.ExecuteAsync(rowContext));
             }
         }
 

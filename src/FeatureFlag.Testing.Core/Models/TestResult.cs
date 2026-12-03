@@ -3,7 +3,7 @@ namespace FeatureFlag.Testing.Core.Models;
 public enum TestStatus { Passed, Failed, Skipped, Error }
 
 /// <summary>
-/// Immutable result of a single test scenario execution.
+/// Immutable result of a single scenario execution, including the flag states it ran under.
 /// </summary>
 public sealed class TestResult
 {
@@ -15,7 +15,6 @@ public sealed class TestResult
     public Exception? Exception { get; }
     public IReadOnlyList<FeatureFlagState> FlagStates { get; }
     public IReadOnlyList<string> Logs { get; }
-    public DateTimeOffset ExecutedAt { get; }
 
     private TestResult(
         string scenarioId,
@@ -35,7 +34,6 @@ public sealed class TestResult
         Logs = logs.ToList().AsReadOnly();
         ErrorMessage = errorMessage;
         Exception = exception;
-        ExecutedAt = DateTimeOffset.UtcNow;
     }
 
     public static TestResult Pass(string id, string name, TimeSpan duration,
@@ -52,8 +50,8 @@ public sealed class TestResult
         new(id, name, TestStatus.Skipped, TimeSpan.Zero, flags, [], reason);
 
     public static TestResult Error(string id, string name, TimeSpan duration,
-        IEnumerable<FeatureFlagState> flags, IEnumerable<string> logs, Exception ex) =>
-        new(id, name, TestStatus.Error, duration, flags, logs, ex.Message, ex);
+        IEnumerable<FeatureFlagState> flags, IEnumerable<string> logs, Exception ex, string? message = null) =>
+        new(id, name, TestStatus.Error, duration, flags, logs, message ?? ex.Message, ex);
 
     public bool IsSuccess => Status == TestStatus.Passed;
 }

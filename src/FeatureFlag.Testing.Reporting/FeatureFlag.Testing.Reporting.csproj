@@ -1,20 +1,12 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <TargetFramework>net8.0</TargetFramework>
-    <Nullable>enable</Nullable>
-    <ImplicitUsings>enable</ImplicitUsings>
-    <LangVersion>latest</LangVersion>
     <RootNamespace>FeatureFlag.Testing.Reporting</RootNamespace>
     <AssemblyName>FeatureFlag.Testing.Reporting</AssemblyName>
-    <Version>1.0.0</Version>
-    <Description>Built-in reporters (Console, JSON, HTML) for the Feature Flag Testing Framework</Description>
+    <Description>Console, JSON Lines and HTML reporters.</Description>
   </PropertyGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\FeatureFlag.Testing.Core\FeatureFlag.Testing.Core.csproj" />
-  </ItemGroup>
-
-  <ItemGroup>
-    <PackageReference Include="System.Text.Json" Version="8.0.4" />
   </ItemGroup>
 </Project>

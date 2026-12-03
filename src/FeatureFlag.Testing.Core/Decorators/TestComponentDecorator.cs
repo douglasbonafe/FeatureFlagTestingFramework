@@ -4,17 +4,16 @@ using FeatureFlag.Testing.Core.Models;
 namespace FeatureFlag.Testing.Core.Decorators;
 
 /// <summary>
-/// Decorator base (GoF) — wraps any ITestComponent to add cross-cutting behaviour
-/// without changing the wrapped component's class.
+/// Decorator base (GoF) — wraps any ITestComponent to add cross-cutting behaviour.
 /// </summary>
 public abstract class TestComponentDecorator : ITestComponent
 {
-    protected readonly ITestComponent Inner;
-
     protected TestComponentDecorator(ITestComponent inner)
     {
         Inner = inner ?? throw new ArgumentNullException(nameof(inner));
     }
+
+    public ITestComponent Inner { get; }
 
     public virtual string Id => Inner.Id;
     public virtual string Name => Inner.Name;

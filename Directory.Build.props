@@ -1,14 +1,16 @@
 <Project>
   <PropertyGroup>
-    <!-- Language settings applied to every project in this repo -->
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
-    <LangVersion>latest</LangVersion>
+    <LangVersion>12</LangVersion>
+    <Authors>Douglas S. Bonafé</Authors>
+    <Version>1.0.0</Version>
 
-    <!-- Treat compiler warnings as errors; IDE/style warnings are separate -->
+    <!-- Compiler warnings fail the build; NuGet vulnerability audit warnings do too. -->
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <NuGetAudit>true</NuGetAudit>
 
-    <!-- Suppress NuGet compatibility noise for transitive packages -->
-    <NoWarn>$(NoWarn);NU1701</NoWarn>
+    <!-- Reproducible restores: commit packages.lock.json, CI restores with locked mode. -->
+    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
   </PropertyGroup>
 </Project>

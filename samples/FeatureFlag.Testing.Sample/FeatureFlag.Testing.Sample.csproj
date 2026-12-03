@@ -2,22 +2,14 @@
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <TargetFramework>net8.0</TargetFramework>
-    <Nullable>enable</Nullable>
-    <ImplicitUsings>enable</ImplicitUsings>
-    <LangVersion>latest</LangVersion>
     <RootNamespace>FeatureFlag.Testing.Sample</RootNamespace>
     <AssemblyName>FeatureFlag.Testing.Sample</AssemblyName>
+    <IsPackable>false</IsPackable>
   </PropertyGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\FeatureFlag.Testing.Core\FeatureFlag.Testing.Core.csproj" />
     <ProjectReference Include="..\..\src\FeatureFlag.Testing.Runner\FeatureFlag.Testing.Runner.csproj" />
     <ProjectReference Include="..\..\src\FeatureFlag.Testing.Reporting\FeatureFlag.Testing.Reporting.csproj" />
-    <ProjectReference Include="..\..\src\FeatureFlag.Testing.Unleash\FeatureFlag.Testing.Unleash.csproj" />
-  </ItemGroup>
-
-  <ItemGroup>
-    <PackageReference Include="Microsoft.Extensions.Hosting" Version="8.0.0" />
-    <PackageReference Include="Microsoft.Extensions.Logging.Console" Version="8.0.0" />
   </ItemGroup>
 </Project>

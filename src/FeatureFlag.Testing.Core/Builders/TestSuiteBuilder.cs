@@ -1,10 +1,9 @@
 using FeatureFlag.Testing.Core.Composite;
-using FeatureFlag.Testing.Core.Models;
 
 namespace FeatureFlag.Testing.Core.Builders;
 
 /// <summary>
-/// Builder for constructing TestSuite composites with a fluent API.
+/// Fluent builder for <see cref="TestSuite"/> composites.
 /// </summary>
 public sealed class TestSuiteBuilder
 {
@@ -19,9 +18,9 @@ public sealed class TestSuiteBuilder
     public TestSuiteBuilder WithName(string name) { _name = name; return this; }
     public TestSuiteBuilder WithDescription(string description) { _description = description; return this; }
 
-    public TestSuiteBuilder AddScenario(TestScenario scenario)
+    public TestSuiteBuilder Add(ITestComponent component)
     {
-        _components.Add(scenario);
+        _components.Add(component ?? throw new ArgumentNullException(nameof(component)));
         return this;
     }
 
@@ -29,22 +28,14 @@ public sealed class TestSuiteBuilder
     {
         var builder = TestScenarioBuilder.Create();
         configure(builder);
-        _components.Add(builder.Build());
-        return this;
-    }
-
-    public TestSuiteBuilder AddSuite(TestSuite suite)
-    {
-        _components.Add(suite);
-        return this;
+        return Add(builder.Build());
     }
 
     public TestSuiteBuilder AddSuite(Action<TestSuiteBuilder> configure)
     {
         var builder = Create();
         configure(builder);
-        _components.Add(builder.Build());
-        return this;
+        return Add(builder.Build());
     }
 
     public TestSuite Build()
@@ -52,9 +43,11 @@ public sealed class TestSuiteBuilder
         if (string.IsNullOrWhiteSpace(_name))
             throw new InvalidOperationException("Suite name is required.");
 
-        var id = _id ?? Guid.NewGuid().ToString("N")[..8];
-        var suite = new TestSuite(id, _name!, _description);
+        var ids = _components.GroupBy(c => c.Id).Where(g => g.Count() > 1).Select(g => g.Key).ToList();
+        if (ids.Count > 0)
+            throw new InvalidOperationException($"Duplicate component id(s) in suite '{_name}': {string.Join(", ", ids)}");
 
+        var suite = new TestSuite(_id ?? _name.ToLowerInvariant().Replace(' ', '-'), _name, _description);
         foreach (var component in _components)
             suite.Add(component);
 

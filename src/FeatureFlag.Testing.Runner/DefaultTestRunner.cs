@@ -4,68 +4,67 @@ using FeatureFlag.Testing.Core.Interfaces;
 using FeatureFlag.Testing.Core.Models;
 using FeatureFlag.Testing.Core.Observers;
 using FeatureFlag.Testing.Core.Strategies;
+using FeatureFlag.Testing.Core.Validators;
 
 namespace FeatureFlag.Testing.Runner;
 
 /// <summary>
-/// Concrete runner that wires together health-checking, strategy selection,
-/// and post-run reporting. Follows Template Method — lifecycle hooks are
-/// already defined in AbstractTestRunner; this class fills them in.
+/// Runner wired to a real flag provider:
+/// <list type="bullet">
+/// <item>before the run, a validation chain checks cancellation, provider health and that
+/// every pinned flag exists in the provider (fail fast instead of testing the wrong flag);</item>
+/// <item>each scenario's flags are overridden on the provider and restored afterwards;</item>
+/// <item>after the run, the suite result is sent to every reporter. A crashing reporter is
+/// logged to stderr and never changes the test outcome.</item>
+/// </list>
 /// </summary>
 public sealed class DefaultTestRunner : AbstractTestRunner
 {
     private readonly IFeatureFlagProvider _provider;
     private readonly ITestExecutionStrategy _strategy;
     private readonly IReadOnlyList<ITestReporter> _reporters;
+    private readonly TextWriter _errorOutput;
 
     public DefaultTestRunner(
         TestEventBus eventBus,
         IFeatureFlagProvider provider,
         ITestExecutionStrategy strategy,
-        IEnumerable<ITestReporter> reporters)
+        IEnumerable<ITestReporter>? reporters = null,
+        TextWriter? errorOutput = null)
         : base(eventBus)
     {
         _provider = provider ?? throw new ArgumentNullException(nameof(provider));
         _strategy = strategy ?? throw new ArgumentNullException(nameof(strategy));
         _reporters = (reporters ?? []).ToList().AsReadOnly();
+        _errorOutput = errorOutput ?? Console.Error;
     }
 
-    /// <summary>
-    /// Pre-run hook: verifies the feature flag provider is reachable.
-    /// Throws <see cref="InvalidOperationException"/> when the provider is unhealthy,
-    /// preventing the suite from running against a broken backend.
-    /// </summary>
-    protected override async Task OnBeforeRunAsync(ITestComponent root, CancellationToken ct)
-    {
-        var healthy = await _provider.IsHealthyAsync(ct);
+    protected override IFeatureFlagProvider FlagProvider => _provider;
 
-        if (!healthy)
-            throw new InvalidOperationException(
-                $"Feature flag provider '{_provider.ProviderId}' is not healthy. Aborting test run.");
-    }
-
-    /// <summary>
-    /// Strategy selection hook: returns the injected strategy (Strategy pattern).
-    /// </summary>
     protected override ITestExecutionStrategy SelectStrategy(ITestComponent component) => _strategy;
 
-    /// <summary>
-    /// Post-run hook: dispatches the aggregated suite result to every registered reporter.
-    /// </summary>
+    protected override async Task OnBeforeRunAsync(ITestComponent root, TestContext context, CancellationToken ct)
+    {
+        var chain = new CancellationValidationHandler();
+        chain.SetNext(new ProviderHealthValidationHandler(_provider))
+             .SetNext(new KnownFlagsValidationHandler(_provider, root));
+
+        var validation = await chain.HandleAsync(context);
+        if (!validation.IsValid)
+            throw new InvalidOperationException($"Pre-run validation failed: {validation.Error}");
+    }
+
     protected override async Task OnAfterRunAsync(TestSuiteResult result, CancellationToken ct)
     {
         foreach (var reporter in _reporters)
         {
-            ct.ThrowIfCancellationRequested();
-
             try
             {
                 await reporter.ReportSuiteResultAsync(result, ct);
             }
-            catch (Exception ex)
+            catch (Exception ex) when (ex is not OperationCanceledException)
             {
-                // Reporters should never crash the test run; swallow and continue.
-                Console.Error.WriteLine($"[DefaultTestRunner] Reporter '{reporter.GetType().Name}' threw: {ex.Message}");
+                await _errorOutput.WriteLineAsync($"[DefaultTestRunner] Reporter '{reporter.GetType().Name}' threw: {ex.Message}");
             }
         }
     }

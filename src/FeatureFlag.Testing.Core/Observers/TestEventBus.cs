@@ -4,50 +4,45 @@ using FeatureFlag.Testing.Core.Models;
 namespace FeatureFlag.Testing.Core.Observers;
 
 /// <summary>
-/// Central event bus — implements both Observer (ITestEventNotifier) and
-/// Subject (notification dispatch) roles. Thread-safe via lock.
+/// Subject in the Observer pattern: fans each lifecycle event out to every subscriber,
+/// in subscription order. Subscription changes are thread-safe.
 /// </summary>
 public sealed class TestEventBus : ITestEventNotifier, ITestEventObserver
 {
     private readonly List<ITestEventObserver> _observers = [];
-    private readonly Lock _lock = new();
+    private readonly object _gate = new();
 
     public void Subscribe(ITestEventObserver observer)
     {
-        lock (_lock) _observers.Add(observer);
+        ArgumentNullException.ThrowIfNull(observer);
+        lock (_gate) _observers.Add(observer);
     }
 
     public void Unsubscribe(ITestEventObserver observer)
     {
-        lock (_lock) _observers.Remove(observer);
-    }
-
-    public async Task OnScenarioStartedAsync(string scenarioId, string scenarioName, IReadOnlyList<FeatureFlagState> flagStates)
-    {
-        foreach (var observer in GetObservers())
-            await observer.OnScenarioStartedAsync(scenarioId, scenarioName, flagStates);
-    }
-
-    public async Task OnScenarioCompletedAsync(TestResult result)
-    {
-        foreach (var observer in GetObservers())
-            await observer.OnScenarioCompletedAsync(result);
+        lock (_gate) _observers.Remove(observer);
     }
 
     public async Task OnSuiteStartedAsync(string suiteName)
     {
-        foreach (var observer in GetObservers())
+        foreach (var observer in Snapshot())
             await observer.OnSuiteStartedAsync(suiteName);
+    }
+
+    public async Task OnScenarioCompletedAsync(TestResult result)
+    {
+        foreach (var observer in Snapshot())
+            await observer.OnScenarioCompletedAsync(result);
     }
 
     public async Task OnSuiteCompletedAsync(TestSuiteResult suiteResult)
     {
-        foreach (var observer in GetObservers())
+        foreach (var observer in Snapshot())
             await observer.OnSuiteCompletedAsync(suiteResult);
     }
 
-    private IReadOnlyList<ITestEventObserver> GetObservers()
+    private ITestEventObserver[] Snapshot()
     {
-        lock (_lock) return [.._observers];
+        lock (_gate) return [.. _observers];
     }
 }
