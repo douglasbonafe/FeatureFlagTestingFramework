@@ -3,8 +3,7 @@ using FeatureFlag.Testing.Core.Models;
 namespace FeatureFlag.Testing.Core.Composite;
 
 /// <summary>
-/// Composite node — groups test scenarios and nested suites.
-/// Collects all child results into a flat stream.
+/// Composite node — groups scenarios and nested suites and concatenates their results in order.
 /// </summary>
 public sealed class TestSuite : ITestComponent
 {
@@ -13,7 +12,7 @@ public sealed class TestSuite : ITestComponent
     public string Id { get; }
     public string Name { get; }
     public string? Description { get; }
-    public IReadOnlyList<FeatureFlagState> RequiredFlagStates { get; }
+    public IReadOnlyList<FeatureFlagState> RequiredFlagStates { get; } = [];
     public IReadOnlyList<ITestComponent> Children => _children.AsReadOnly();
 
     public TestSuite(string id, string name, string? description = null)
@@ -21,12 +20,12 @@ public sealed class TestSuite : ITestComponent
         Id = id;
         Name = name;
         Description = description;
-        RequiredFlagStates = Array.Empty<FeatureFlagState>();
     }
 
-    public void Add(ITestComponent component) => _children.Add(component);
+    public void Add(ITestComponent component) =>
+        _children.Add(component ?? throw new ArgumentNullException(nameof(component)));
 
-    public void Remove(ITestComponent component) => _children.Remove(component);
+    public bool Remove(ITestComponent component) => _children.Remove(component);
 
     public bool ShouldExecute(TestContext context) => true;
 
@@ -37,8 +36,7 @@ public sealed class TestSuite : ITestComponent
         foreach (var child in _children)
         {
             context.CancellationToken.ThrowIfCancellationRequested();
-            var childResults = await child.ExecuteAsync(context);
-            results.AddRange(childResults);
+            results.AddRange(await child.ExecuteAsync(context));
         }
 
         return results;

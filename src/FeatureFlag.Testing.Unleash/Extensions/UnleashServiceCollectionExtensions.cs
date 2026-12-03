@@ -1,21 +1,16 @@
-using FeatureFlag.Testing.Core.Factories;
+using FeatureFlag.Testing.Core.Extensions;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 
 namespace FeatureFlag.Testing.Unleash.Extensions;
 
-/// <summary>
-/// Extension methods for registering Unleash provider services with the DI container.
-/// Follows OCP: callers configure behaviour via Action delegate without modifying this class.
-/// </summary>
 public static class UnleashServiceCollectionExtensions
 {
     /// <summary>
-    /// Registers the Unleash feature flag provider, its HttpClient (named "unleash"),
-    /// configuration via the Options pattern, and the <see cref="UnleashProviderFactory"/>.
+    /// Registers validated <see cref="UnleashConfiguration"/>, the named HttpClient "unleash"
+    /// (base address, timeout, Authorization header) and <see cref="UnleashProviderFactory"/>.
+    /// Invalid configuration throws <see cref="OptionsValidationException"/> on first use.
     /// </summary>
-    /// <param name="services">The service collection.</param>
-    /// <param name="configure">Delegate to configure <see cref="UnleashConfiguration"/>.</param>
-    /// <returns>The same <see cref="IServiceCollection"/> for chaining.</returns>
     public static IServiceCollection AddUnleashFeatureFlagProvider(
         this IServiceCollection services,
         Action<UnleashConfiguration> configure)
@@ -23,27 +18,22 @@ public static class UnleashServiceCollectionExtensions
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(configure);
 
-        // Bind configuration via Options pattern.
         services.AddOptions<UnleashConfiguration>()
-                .Configure(configure)
-                .ValidateOnStart();
+            .Configure(configure)
+            .Validate(cfg => cfg.Validate().Count == 0, "Invalid Unleash configuration (ApiUrl, ApiToken, Project, Environment, HttpTimeout).");
 
-        // Register a named HttpClient with base address and auth header pre-applied.
-        services.AddHttpClient("unleash", (sp, client) =>
+        services.AddHttpClient(UnleashProviderFactory.HttpClientName, (sp, client) =>
         {
-            var options = sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<UnleashConfiguration>>();
-            var cfg = options.Value;
-
-            var baseUrl = cfg.ApiUrl.TrimEnd('/') + "/";
-            client.BaseAddress = new Uri(baseUrl);
+            var cfg = sp.GetRequiredService<IOptions<UnleashConfiguration>>().Value;
+            client.BaseAddress = new Uri(cfg.ApiUrl.TrimEnd('/') + "/");
             client.Timeout = cfg.HttpTimeout;
-            client.DefaultRequestHeaders.Add("Authorization", cfg.ApiToken);
-            client.DefaultRequestHeaders.Add("Accept", "application/json");
+            client.DefaultRequestHeaders.TryAddWithoutValidation("Authorization", cfg.ApiToken);
+            client.DefaultRequestHeaders.Accept.ParseAdd("application/json");
         });
 
-        // Register the factory so FeatureFlagProviderRegistry can discover it.
-        services.AddSingleton<IFeatureFlagProviderFactory, UnleashProviderFactory>();
-
+        services.AddLogging();
+        services.AddFeatureFlagProvider<UnleashProviderFactory>();
+        services.AddFeatureFlagTestingCore();
         return services;
     }
 }

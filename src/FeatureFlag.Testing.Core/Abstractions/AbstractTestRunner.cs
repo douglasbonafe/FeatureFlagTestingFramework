@@ -7,8 +7,10 @@ using FeatureFlag.Testing.Core.Strategies;
 namespace FeatureFlag.Testing.Core.Abstractions;
 
 /// <summary>
-/// Template Method (GoF) — defines the invariant skeleton of a test run.
-/// Subclasses override hook methods to customise setup, teardown and strategy selection.
+/// Template Method (GoF) — fixed run skeleton:
+/// create context → OnBeforeRun → suite-started event → strategy executes the root's
+/// children → one scenario-completed event per result → suite-completed event → OnAfterRun.
+/// Subclasses customise the hooks, the provider and the strategy.
 /// </summary>
 public abstract class AbstractTestRunner : ITestRunner
 {
@@ -16,24 +18,36 @@ public abstract class AbstractTestRunner : ITestRunner
 
     protected AbstractTestRunner(TestEventBus eventBus)
     {
-        EventBus = eventBus;
+        EventBus = eventBus ?? throw new ArgumentNullException(nameof(eventBus));
     }
 
-    // ── Template Method ────────────────────────────────────────────
-    public async Task<TestSuiteResult> RunAsync(ITestComponent component, CancellationToken ct = default)
+    /// <summary>Provider whose flags are overridden around each scenario. Null = context-only flags.</summary>
+    protected virtual IFeatureFlagProvider? FlagProvider => null;
+
+    public Task<TestSuiteResult> RunAsync(ITestComponent component, CancellationToken ct = default) =>
+        RunAsync(component, [], ct);
+
+    public async Task<TestSuiteResult> RunAsync(
+        ITestComponent component,
+        IEnumerable<FeatureFlagState> baselineFlags,
+        CancellationToken ct = default)
     {
-        await OnBeforeRunAsync(component, ct);
+        ArgumentNullException.ThrowIfNull(component);
+
+        var context = new TestContext(component.Id, baselineFlags, ct, FlagProvider);
+        await OnBeforeRunAsync(component, context, ct);
         await EventBus.OnSuiteStartedAsync(component.Name);
 
         var startedAt = DateTimeOffset.UtcNow;
-        var context = CreateContext(component, ct);
         var strategy = SelectStrategy(component);
+        IReadOnlyList<ITestComponent> children = component is TestSuite suite ? suite.Children : [component];
 
-        var components = Flatten(component);
-        var results = await strategy.ExecuteAsync(components, context, ct);
-        var resultList = results.ToList();
+        var results = (await strategy.ExecuteAsync(children, context, ct)).ToList();
 
-        var suiteResult = new TestSuiteResult(component.Name, resultList, startedAt, DateTimeOffset.UtcNow);
+        foreach (var result in results)
+            await EventBus.OnScenarioCompletedAsync(result);
+
+        var suiteResult = new TestSuiteResult(component.Name, results, startedAt, DateTimeOffset.UtcNow);
 
         await EventBus.OnSuiteCompletedAsync(suiteResult);
         await OnAfterRunAsync(suiteResult, ct);
@@ -41,38 +55,7 @@ public abstract class AbstractTestRunner : ITestRunner
         return suiteResult;
     }
 
-    public async Task<TestResult> RunScenarioAsync(
-        ITestComponent scenario,
-        IEnumerable<FeatureFlagState> flagStates,
-        CancellationToken ct = default)
-    {
-        var context = new TestContext(scenario.Id, flagStates, ct);
-
-        await EventBus.OnScenarioStartedAsync(scenario.Id, scenario.Name, scenario.RequiredFlagStates);
-        var results = (await scenario.ExecuteAsync(context)).ToList();
-        var result = results.FirstOrDefault()
-            ?? TestResult.Skip(scenario.Id, scenario.Name, [], "No result produced");
-
-        await EventBus.OnScenarioCompletedAsync(result);
-        return result;
-    }
-
-    // ── Hooks (overridable by subclasses) ──────────────────────────
-    protected virtual Task OnBeforeRunAsync(ITestComponent root, CancellationToken ct) => Task.CompletedTask;
+    protected virtual Task OnBeforeRunAsync(ITestComponent root, TestContext context, CancellationToken ct) => Task.CompletedTask;
     protected virtual Task OnAfterRunAsync(TestSuiteResult result, CancellationToken ct) => Task.CompletedTask;
-
-    protected virtual TestContext CreateContext(ITestComponent component, CancellationToken ct) =>
-        new(component.Id, component.RequiredFlagStates, ct);
-
-    protected virtual ITestExecutionStrategy SelectStrategy(ITestComponent component) =>
-        new SequentialExecutionStrategy();
-
-    // ── Helper ─────────────────────────────────────────────────────
-    private static IReadOnlyList<ITestComponent> Flatten(ITestComponent component)
-    {
-        if (component is TestSuite suite)
-            return suite.Children;
-
-        return [component];
-    }
+    protected virtual ITestExecutionStrategy SelectStrategy(ITestComponent component) => new SequentialExecutionStrategy();
 }

@@ -42,3 +42,6 @@ secrets.json
 # Logs
 *.log
 logs/
+
+# Sample output
+artifacts/

@@ -1,177 +1,130 @@
 # Feature Flag Testing Framework
 
-[![CI](https://github.com/your-org/feature-flag-testing-framework/actions/workflows/ci.yml/badge.svg)](https://github.com/your-org/feature-flag-testing-framework/actions/workflows/ci.yml)
+[![CI](https://github.com/douglasbonafe/FeatureFlagTestingFramework/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/douglasbonafe/FeatureFlagTestingFramework/actions/workflows/ci.yml)
 
-A composable, provider-agnostic .NET 8 framework for writing integration tests that depend on feature flags. Built on SOLID principles and Gang of Four design patterns.
+A small .NET 8 library for testing code paths that depend on feature flags. A scenario declares
+the flag states it needs ("checkout-v2 on", "payment-routing on with variant adyen"); the runner
+applies those overrides through a flag provider, runs the test body, and restores every flag to
+its original value afterwards, even when the body fails or the override itself fails part-way.
 
----
+The problem it addresses: flag-dependent tests usually toggle flags by hand and forget to switch
+them back, so one test's flags leak into the next, and the "off" path is rarely tested at all.
 
-## Architecture
+## Demo: an online store's checkout
 
-```
-┌─────────────────────────────────────────────────────────────────┐
-│                    FeatureFlag.Testing.Core                      │
-│                                                                   │
-│  Interfaces          Models              Patterns                 │
-│  ─────────────       ──────────          ──────────────────────  │
-│  IFeatureFlagProvider  FeatureFlagState  Composite (TestSuite)   │
-│  ITestReporter         TestResult        Builder (ScenarioBuilder)│
-│  ITestRunner           TestSuiteResult   Template Method (Runner) │
-│  ITestComponent        TestContext       Strategy (Execution)     │
-│  ITestExecutionStrategy                  Observer (EventBus)      │
-│  IFeatureFlagProviderFactory             Decorator (Retry/Log)    │
-│                                          Chain of Resp (Validators)│
-│                                          Command (TestCommand)     │
-└────────────────────────┬────────────────────────────────────────┘
-                         │ references
-          ┌──────────────┼──────────────┐
-          │              │              │
-          ▼              ▼              ▼
-  ┌───────────────┐ ┌──────────┐ ┌─────────────┐
-  │ .Unleash      │ │ .Runner  │ │ .Reporting  │
-  │               │ │          │ │             │
-  │ Unleash Admin │ │ Default  │ │ Console     │
-  │ API via HTTP  │ │ Runner   │ │ JSON Lines  │
-  │ Provider +    │ │ Orchestr.│ │ HTML Report │
-  │ Factory       │ │          │ │             │
-  └───────────────┘ └──────────┘ └─────────────┘
-          │              │              │
-          └──────────────┼──────────────┘
-                         ▼
-                 ┌───────────────┐
-                 │    Sample /   │
-                 │    Tests      │
-                 └───────────────┘
+`samples/FeatureFlag.Testing.Sample` contains a `CheckoutService` whose pricing depends on two flags:
+
+| Flag | Behaviour |
+|---|---|
+| `checkout-v2` | on: free shipping from 50.00, otherwise 4.99. Off (legacy): flat 5.99 |
+| `payment-routing` | on with variant `adyen`: route payments to Adyen; anything else: Stripe |
+
+The demo runs two suites against it with an in-memory flag provider, so it needs no external service:
+
+- **Checkout pricing**: 5 scenarios, including the 50.00 boundary and one cent below it.
+- **Checkout invariants**: 2 scenarios run under every combination of both flags (4 rows, 8 results)
+  through the flag-matrix strategy.
+
+```bash
+dotnet run --project samples/FeatureFlag.Testing.Sample
 ```
 
----
+It prints the results, writes `artifacts/results.jsonl` and `artifacts/report.html`, checks that no
+override was left behind, and exits non-zero if any scenario failed or a flag was not restored.
 
-## Quick Start
+## Writing a suite
 
 ```csharp
-// 1. Build a suite with the fluent builder API
-var suite = new TestSuiteBuilder()
-    .WithName("Checkout Suite")
-    .AddScenario(
-        TestScenarioBuilder.Create()
-            .WithName("New checkout when flag ON")
-            .WhenFlagEnabled("checkout-v2")
-            .WithBody(ctx =>
-            {
-                TestAssert.FlagIsEnabled(ctx, "checkout-v2");
-                return Task.CompletedTask;
-            })
-            .Build())
-    .AddScenario(
-        TestScenarioBuilder.Create()
-            .WithName("Legacy checkout when flag OFF")
-            .WhenFlagDisabled("checkout-v2")
-            .WithBody(ctx =>
-            {
-                TestAssert.FlagIsDisabled(ctx, "checkout-v2");
-                return Task.CompletedTask;
-            })
-            .Build())
+var provider = new InMemoryFeatureFlagProvider([FeatureFlagState.Enabled("checkout-v2")]);
+var checkout = new CheckoutService(provider);
+
+var suite = TestSuiteBuilder.Create()
+    .WithName("Checkout pricing")
+    .AddScenario(s => s
+        .WithName("legacy: flat 5.99 shipping")
+        .WhenFlagDisabled("checkout-v2")
+        .WithBody(async ctx =>
+        {
+            var quote = await checkout.QuoteAsync([new CartLine("JKT-007", 120.00m, 1)], ctx.CancellationToken);
+            TestAssert.AreEqual(5.99m, quote.Shipping);
+        }))
     .Build();
 
-// 2. Wire up dependencies
+var result = await new DefaultTestRunner(new TestEventBus(), provider, new SequentialExecutionStrategy(),
+        [new ConsoleTestReporter()])
+    .RunAsync(suite);
+```
+
+Before running, the runner validates that the provider is healthy and that every flag the suite
+pins exists in the provider (a typo such as `chekout-v2` fails the run instead of silently testing
+nothing). A failed `TestAssert` gives a `Failed` result; any other exception gives `Error`; a
+scenario whose precondition is false is `Skipped` without touching the provider.
+
+## Projects
+
+| Project | Contents |
+|---|---|
+| `FeatureFlag.Testing.Core` | Scenario/suite model, builders, runner template, execution strategies (sequential, flag matrix), retry and logging decorators, pre-run validators, flag-override commands with undo, event bus, in-memory provider |
+| `FeatureFlag.Testing.Runner` | `DefaultTestRunner`: validation chain plus reporters (a reporter that throws is logged, not fatal) |
+| `FeatureFlag.Testing.Reporting` | Console, JSON Lines and self-contained HTML reporters |
+| `FeatureFlag.Testing.Unleash` | Provider for the Unleash Admin API |
+| `tests/FeatureFlag.Testing.Tests` | xUnit tests, including an end-to-end run of the sample suites |
+
+## Unleash provider
+
+```csharp
 var services = new ServiceCollection()
-    .AddLogging()
     .AddUnleashFeatureFlagProvider(cfg =>
     {
-        cfg.ApiUrl      = "https://unleash.example.com";
-        cfg.ApiToken    = Environment.GetEnvironmentVariable("UNLEASH_TOKEN")!;
-        cfg.Environment = "test";
+        cfg.ApiUrl = "https://unleash.example.com";
+        cfg.ApiToken = Environment.GetEnvironmentVariable("UNLEASH_ADMIN_TOKEN")!;
+        cfg.Project = "default";
+        cfg.Environment = "development";
     })
     .BuildServiceProvider();
 
-var provider  = services.GetRequiredService<IFeatureFlagProviderFactory>().Create();
-var eventBus  = new TestEventBus();
-var reporter  = new ConsoleTestReporter();
-var runner    = new DefaultTestRunner(eventBus, provider, new SequentialExecutionStrategy(), [reporter]);
-
-// 3. Run
-var result = await runner.RunAsync(suite);
-Console.WriteLine(result.IsSuccess ? "All passed!" : $"{result.FailedCount} scenario(s) failed.");
+var provider = services.GetRequiredService<FeatureFlagProviderRegistry>().Create("unleash");
 ```
 
----
+It uses these Admin API endpoints: `GET /api/admin/projects/{project}/features/{flag}`,
+`POST /api/admin/projects/{project}/features/{flag}/environments/{env}/on|off`,
+`GET /api/admin/projects/{project}/features` and `GET /health`. An override records the flag's
+original enabled state in the configured environment and puts it back on restore.
 
-## GoF Patterns
+Limits, stated plainly:
 
-| Pattern | Where |
-|---|---|
-| **Composite** | `TestSuite` / `TestScenario` implement `ITestComponent` — suites nest recursively |
-| **Builder** | `TestScenarioBuilder`, `TestSuiteBuilder` — fluent, validated construction |
-| **Template Method** | `AbstractTestRunner` — skeleton run loop; subclasses fill hook methods |
-| **Strategy** | `ITestExecutionStrategy` — swap Sequential / Parallel / FlagMatrix at runtime |
-| **Observer** | `TestEventBus` — pub/sub lifecycle events to multiple `ITestEventObserver`s |
-| **Decorator** | `RetryTestComponentDecorator`, `LoggingTestComponentDecorator` — wrap any `ITestComponent` |
-| **Abstract Factory** | `IFeatureFlagProviderFactory` / `UnleashProviderFactory` — provider creation without tight coupling |
-| **Chain of Responsibility** | `ITestValidationHandler` chain — composable pre-run validators |
-| **Command** | `ITestCommand` / `TestCommandInvoker` — encapsulate test actions with undo support |
-| **Façade** | `FeatureFlagTestOrchestrator` — single entry point for override → run → cleanup |
+- It has been tested only against an in-process fake of those endpoints (`FakeUnleashServer` in the
+  tests), not against a running Unleash instance.
+- It toggles enabled/disabled only. Variant overrides throw `NotSupportedException`; use the
+  in-memory provider for variant scenarios.
+- It changes shared server state. Point it at a dedicated test environment, not at production.
 
----
+## Design notes
 
-## Unleash Integration Setup
+- The GoF patterns here are the ones the runtime path actually uses: Composite (suites and scenarios),
+  Builder, Template Method (`AbstractTestRunner`), Strategy (sequential vs flag matrix), Decorator
+  (retry, logging), Chain of Responsibility (pre-run validation), Command (flag override with undo),
+  Observer (event bus) and a factory registry for providers.
+- There is no parallel execution strategy: scenarios share one flag provider, so running them
+  concurrently would let one scenario's overrides leak into another.
+- Cleanup undoes overrides in reverse order and attempts every undo even if one fails; a cleanup
+  failure turns the scenario result into `Error` so it cannot pass silently.
 
-1. Install the Unleash package reference in your project (already included in `FeatureFlag.Testing.Unleash`).
-2. Register the provider via the extension method:
+## Build and test
 
-```csharp
-services.AddUnleashFeatureFlagProvider(cfg =>
-{
-    cfg.ApiUrl      = "https://unleash.mycompany.com";
-    cfg.ApiToken    = "*:test.your-api-token";
-    cfg.Environment = "test";
-    cfg.AppName     = "my-integration-tests";
-    cfg.HttpTimeout = TimeSpan.FromSeconds(15);
-});
-```
-
-3. Resolve `IFeatureFlagProviderFactory` and call `.Create()` to get a provider instance, or let the DI container resolve it through `FeatureFlagProviderRegistry`.
-
-The provider calls:
-- `POST /api/admin/features/{key}/environments/{env}/on|off` to override flags
-- `GET  /api/admin/features/{key}` to read flag state
-- `GET  /api/admin/features` to list all flag keys
-- `GET  /api/admin/health` for health checks
-
----
-
-## Running Tests
+Requires the .NET 8 SDK.
 
 ```bash
-# Run all unit tests
-dotnet test tests/FeatureFlag.Testing.Core.Tests
-
-# Run the self-contained sample (no Unleash needed)
-dotnet run --project samples/FeatureFlag.Testing.Sample
-
-# Build everything
-dotnet build FeatureFlagTestingFramework.sln
-
-# Full CI pass
-dotnet test FeatureFlagTestingFramework.sln --configuration Release
+dotnet restore --locked-mode
+dotnet build -c Release
+dotnet test
 ```
 
----
+Dependencies are pinned with NuGet lock files (`packages.lock.json`); warnings are treated as errors
+and NuGet vulnerability audit is on.
 
-## Project Structure
+## CI
 
-```
-FeatureFlagTestingFramework/
-├── src/
-│   ├── FeatureFlag.Testing.Core/        # Interfaces, models, GoF abstractions
-│   ├── FeatureFlag.Testing.Unleash/     # Unleash Admin API provider
-│   ├── FeatureFlag.Testing.Runner/      # DefaultTestRunner + Orchestrator
-│   └── FeatureFlag.Testing.Reporting/   # Console, JSON, HTML reporters
-├── tests/
-│   └── FeatureFlag.Testing.Core.Tests/  # xUnit unit tests
-├── samples/
-│   └── FeatureFlag.Testing.Sample/      # Runnable demo
-├── .github/workflows/ci.yml
-├── Directory.Build.props
-└── FeatureFlagTestingFramework.sln
-```
+`.github/workflows/ci.yml` runs on every push and pull request to `master`: locked restore, Release
+build, tests, then the sample demo. Test results (`.trx`) and the sample's reports are uploaded as a
+build artifact. No secrets are needed.

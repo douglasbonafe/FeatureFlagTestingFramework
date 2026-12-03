@@ -5,7 +5,7 @@ using Microsoft.Extensions.Logging;
 namespace FeatureFlag.Testing.Core.Decorators;
 
 /// <summary>
-/// Decorator that logs scenario entry/exit with timing. Wraps any ITestComponent.
+/// Logs each result of the wrapped component: Information for passes, Warning otherwise.
 /// </summary>
 public sealed class LoggingTestComponentDecorator : TestComponentDecorator
 {
@@ -14,24 +14,20 @@ public sealed class LoggingTestComponentDecorator : TestComponentDecorator
     public LoggingTestComponentDecorator(ITestComponent inner, ILogger logger)
         : base(inner)
     {
-        _logger = logger;
+        _logger = logger ?? throw new ArgumentNullException(nameof(logger));
     }
 
     public override async Task<IEnumerable<TestResult>> ExecuteAsync(TestContext context)
     {
-        var flags = string.Join(", ", Inner.RequiredFlagStates.Select(f => f.ToString()));
-        _logger.LogInformation("Starting [{Name}] with flags [{Flags}]", Name, flags);
-
-        var sw = System.Diagnostics.Stopwatch.StartNew();
         var results = (await Inner.ExecuteAsync(context)).ToList();
-        sw.Stop();
 
         foreach (var result in results)
         {
+            var flags = result.FlagStates.Count > 0 ? " " + string.Join(" ", result.FlagStates) : string.Empty;
             if (result.IsSuccess)
-                _logger.LogInformation("[PASS] {Name} ({Duration}ms)", result.ScenarioName, sw.ElapsedMilliseconds);
+                _logger.LogInformation("[PASS] {Name}{Flags}", result.ScenarioName, flags);
             else
-                _logger.LogWarning("[{Status}] {Name}: {Error}", result.Status, result.ScenarioName, result.ErrorMessage);
+                _logger.LogWarning("[{Status}] {Name}{Flags}: {Error}", result.Status, result.ScenarioName, flags, result.ErrorMessage);
         }
 
         return results;

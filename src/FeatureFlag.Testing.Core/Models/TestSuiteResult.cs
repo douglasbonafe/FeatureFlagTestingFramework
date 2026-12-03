@@ -1,7 +1,7 @@
 namespace FeatureFlag.Testing.Core.Models;
 
 /// <summary>
-/// Aggregated result of a full test suite run.
+/// Aggregated result of a suite run.
 /// </summary>
 public sealed class TestSuiteResult
 {
@@ -16,8 +16,19 @@ public sealed class TestSuiteResult
     public int FailedCount => Results.Count(r => r.Status == TestStatus.Failed);
     public int SkippedCount => Results.Count(r => r.Status == TestStatus.Skipped);
     public int ErrorCount => Results.Count(r => r.Status == TestStatus.Error);
+
+    /// <summary>True when nothing failed or errored. Skipped scenarios do not fail a suite.</summary>
     public bool IsSuccess => FailedCount == 0 && ErrorCount == 0;
-    public double PassRate => TotalCount == 0 ? 0 : (double)PassedCount / TotalCount * 100;
+
+    /// <summary>Passed / executed (skipped scenarios excluded), as a percentage. 0 when nothing executed.</summary>
+    public double PassRate
+    {
+        get
+        {
+            var executed = TotalCount - SkippedCount;
+            return executed == 0 ? 0 : (double)PassedCount / executed * 100;
+        }
+    }
 
     public TestSuiteResult(
         string suiteName,

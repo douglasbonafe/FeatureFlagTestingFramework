@@ -2,36 +2,48 @@ name: CI
 
 on:
   push:
-    branches: [ main ]
+    branches: [master]
   pull_request:
-    branches: [ main ]
+    branches: [master]
+
+permissions:
+  contents: read
 
 jobs:
   build:
-    name: Build and Test
+    name: Build, test and run the sample
     runs-on: ubuntu-latest
+    env:
+      DOTNET_NOLOGO: "1"
+      DOTNET_CLI_TELEMETRY_OPTOUT: "1"
 
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - name: Setup .NET 8
-        uses: actions/setup-dotnet@v4
+      - uses: actions/setup-dotnet@v6
         with:
-          dotnet-version: '8.0.x'
+          dotnet-version: "8.0.x"
 
-      - name: Restore dependencies
-        run: dotnet restore FeatureFlagTestingFramework.sln
+      - name: Restore (lock files must match)
+        run: dotnet restore FeatureFlagTestingFramework.sln --locked-mode
 
-      - name: Build solution
+      - name: Build (warnings are errors)
         run: dotnet build FeatureFlagTestingFramework.sln --no-restore --configuration Release
 
-      - name: Run tests
-        run: dotnet test FeatureFlagTestingFramework.sln --no-build --configuration Release --verbosity normal --logger "trx;LogFileName=test-results.trx"
+      - name: Test
+        run: >-
+          dotnet test FeatureFlagTestingFramework.sln --no-build --configuration Release
+          --logger "trx;LogFileName=test-results.trx"
 
-      - name: Upload test results
+      - name: Run the checkout sample end to end
+        run: dotnet run --project samples/FeatureFlag.Testing.Sample --no-build --configuration Release
+
+      - name: Upload test results and sample reports
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: test-results
-          path: '**/TestResults/*.trx'
+          path: |
+            **/TestResults/*.trx
+            artifacts/
+          if-no-files-found: ignore

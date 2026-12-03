@@ -6,36 +6,32 @@ using Microsoft.Extensions.Options;
 namespace FeatureFlag.Testing.Unleash;
 
 /// <summary>
-/// Abstract Factory (GoF) implementation for creating UnleashFeatureFlagProvider instances.
-/// Registered as IFeatureFlagProviderFactory so the FeatureFlagProviderRegistry can
-/// resolve providers by name without coupling callers to Unleash specifics.
+/// Creates <see cref="UnleashFeatureFlagProvider"/> instances using the named HttpClient "unleash",
+/// so base address, timeout and the Authorization header come from one place.
 /// </summary>
 public sealed class UnleashProviderFactory : IFeatureFlagProviderFactory
 {
+    public const string HttpClientName = "unleash";
+
     private readonly IHttpClientFactory _httpClientFactory;
     private readonly UnleashConfiguration _config;
-    private readonly ILogger<UnleashFeatureFlagProvider> _providerLogger;
-
-    public string ProviderId => "unleash";
+    private readonly ILoggerFactory _loggerFactory;
 
     public UnleashProviderFactory(
         IHttpClientFactory httpClientFactory,
         IOptions<UnleashConfiguration> options,
-        ILogger<UnleashFeatureFlagProvider> providerLogger)
+        ILoggerFactory loggerFactory)
     {
         _httpClientFactory = httpClientFactory ?? throw new ArgumentNullException(nameof(httpClientFactory));
         _config = options?.Value ?? throw new ArgumentNullException(nameof(options));
-        _providerLogger = providerLogger ?? throw new ArgumentNullException(nameof(providerLogger));
+        _loggerFactory = loggerFactory ?? throw new ArgumentNullException(nameof(loggerFactory));
     }
 
-    /// <summary>
-    /// Creates a fully-configured <see cref="UnleashFeatureFlagProvider"/>.
-    /// The named HttpClient "unleash" is resolved from the factory so base address
-    /// and auth headers are applied consistently.
-    /// </summary>
-    public IFeatureFlagProvider Create()
-    {
-        var httpClient = _httpClientFactory.CreateClient("unleash");
-        return new UnleashFeatureFlagProvider(httpClient, _config, _providerLogger);
-    }
+    public string ProviderId => "unleash";
+
+    public IFeatureFlagProvider Create() =>
+        new UnleashFeatureFlagProvider(
+            _httpClientFactory.CreateClient(HttpClientName),
+            _config,
+            _loggerFactory.CreateLogger<UnleashFeatureFlagProvider>());
 }
